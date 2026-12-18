@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1700" height="1040" viewBox="0 0 1700 1040">
+  <defs><style>
+    .title{font:700 34px Arial;fill:#17324d}.sub{font:18px Arial;fill:#526b80}.card{fill:#fff;stroke:#7892a8;stroke-width:2.5;rx:18}.board{fill:#1b2e43;stroke:#0e2031;stroke-width:5}.h{font:700 23px Arial;fill:#17324d}.t{font:17px Arial;fill:#29465e}.small{font:14px Arial;fill:#526b80}.white{font:700 18px Arial;fill:#fff}.pin{font:700 14px Arial;fill:#fff}.noteh{font:700 20px Arial;fill:#7b4c08}.note{font:16px Arial;fill:#3e4e5d}.wire{fill:none;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}.red{stroke:#d84a4a}.blue{stroke:#2586d1}.green{stroke:#28945e}.yellow{stroke:#dfa520}.purple{stroke:#8057ba}.gray{stroke:#718596}
+  </style></defs>
+  <rect width="1700" height="1040" fill="#eef3f7"/>
+  <text x="65" y="68" class="title">S05 — CÂBLAGE DU JUMEAU NUMÉRIQUE D’UN FOUR INDUSTRIEL</text>
+  <text x="65" y="105" class="sub">ESP32 · MAX6675 + thermocouple type K · DHT22 (humidité) · contact de porte · LED d’état</text>
+
+  <!-- Peripheral cards -->
+  <rect x="65" y="160" width="455" height="300" class="card"/>
+  <text x="95" y="205" class="h">1. Température du four</text>
+  <text x="95" y="245" class="t">Thermocouple type K + module MAX6675</text>
+  <text x="95" y="282" class="t">VCC → 3V3 (module compatible 3,3 V)</text>
+  <text x="95" y="318" class="t">GND → GND commun</text>
+  <text x="95" y="354" class="t">SCK → GPIO18 · CS → GPIO5</text>
+  <text x="95" y="390" class="t">SO → GPIO19</text>
+  <text x="95" y="430" class="small">Plage du MAX6675 : 0 à 1024 °C · résolution 0,25 °C</text>
+
+  <rect x="65" y="515" width="455" height="230" class="card"/>
+  <text x="95" y="560" class="h">2. Humidité ambiante</text>
+  <text x="95" y="600" class="t">DHT22 : VCC → 3V3 · GND → GND commun</text>
+  <text x="95" y="638" class="t">DATA → GPIO4</text>
+  <text x="95" y="678" class="small">Le DHT22 est utilisé uniquement pour l’humidité.</text>
+  <text x="95" y="710" class="small">Si capteur nu : pull-up 4,7 à 10 kΩ entre VCC et DATA.</text>
+
+  <!-- ESP32 board -->
+  <rect x="650" y="165" width="400" height="580" class="board" rx="28"/>
+  <text x="850" y="225" text-anchor="middle" font-family="Arial" font-size="34" font-weight="700" fill="#fff">ESP32 DevKit</text>
+  <text x="850" y="260" text-anchor="middle" font-family="Arial" font-size="18" fill="#bdd0df">Acquisition · MQTT · interverrouillage</text>
+  <rect x="765" y="300" width="170" height="235" rx="14" fill="#102235" stroke="#6a8298" stroke-width="2"/>
+  <text x="850" y="350" text-anchor="middle" font-family="Arial" font-size="20" fill="#66d2e9">ESP32</text>
+  <text x="850" y="390" text-anchor="middle" font-family="Arial" font-size="15" fill="#bdd0df">Wi-Fi / MQTT</text>
+  <text x="850" y="425" text-anchor="middle" font-family="Arial" font-size="14" fill="#bdd0df">temp · hum · porte</text>
+  <text x="850" y="455" text-anchor="middle" font-family="Arial" font-size="14" fill="#bdd0df">/cmd → /marche</text>
+  <text x="850" y="605" text-anchor="middle" class="white">Broches utilisées</text>
+  <text x="695" y="642" class="white">GPIO18 · GPIO5 · GPIO19</text>
+  <text x="695" y="675" class="white">GPIO4 · GPIO21 · GPIO2</text>
+  <text x="695" y="708" class="white">3V3 · GND</text>
+
+  <!-- Right peripherals -->
+  <rect x="1180" y="190" width="455" height="220" class="card"/>
+  <text x="1210" y="235" class="h">3. Détection de la porte</text>
+  <text x="1210" y="275" class="t">Contact magnétique / interrupteur ILS</text>
+  <text x="1210" y="315" class="t">Une borne → GPIO21 · autre borne → GND</text>
+  <text x="1210" y="355" class="t">INPUT_PULLUP : porte fermée = 0</text>
+  <text x="1210" y="385" class="t">Porte ouverte = 1</text>
+
+  <rect x="1180" y="485" width="455" height="205" class="card"/>
+  <text x="1210" y="530" class="h">4. Voyant d’état</text>
+  <text x="1210" y="570" class="t">GPIO2 → résistance 220 Ω → anode LED</text>
+  <text x="1210" y="610" class="t">Cathode LED → GND commun</text>
+  <text x="1210" y="650" class="small">LED ON = état logique de marche confirmé</text>
+
+  <!-- Signal routing, pin labels -->
+  <path d="M520 282 H590 V325 H650" class="wire red"/>
+  <path d="M520 354 H610 V365 H650" class="wire blue"/>
+  <path d="M520 390 H625 V405 H650" class="wire purple"/>
+  <path d="M520 637 H600 V515 H650" class="wire blue"/>
+  <path d="M1050 315 H1110 V315 H1180" class="wire yellow"/>
+  <path d="M1050 575 H1110 V575 H1180" class="wire green"/>
+  <rect x="605" y="309" width="46" height="28" rx="6" fill="#d84a4a"/><text x="628" y="329" text-anchor="middle" class="pin">18</text>
+  <rect x="605" y="350" width="46" height="28" rx="6" fill="#2586d1"/><text x="628" y="370" text-anchor="middle" class="pin">5</text>
+  <rect x="605" y="390" width="46" height="28" rx="6" fill="#8057ba"/><text x="628" y="410" text-anchor="middle" class="pin">19</text>
+  <rect x="605" y="500" width="46" height="28" rx="6" fill="#2586d1"/><text x="628" y="520" text-anchor="middle" class="pin">4</text>
+  <rect x="1050" y="300" width="60" height="28" rx="6" fill="#dfa520"/><text x="1080" y="320" text-anchor="middle" class="pin">21</text>
+  <rect x="1050" y="560" width="60" height="28" rx="6" fill="#28945e"/><text x="1080" y="580" text-anchor="middle" class="pin">2</text>
+
+  <!-- Bottom notes split into two columns -->
+  <rect x="65" y="805" width="1570" height="185" rx="18" fill="#fff4e7" stroke="#d59a30" stroke-width="3"/>
+  <text x="95" y="850" class="noteh">Consignes de câblage et de sécurité</text>
+  <text x="95" y="890" class="note">• Débrancher l’USB avant tout câblage et relier toutes les masses GND ensemble.</text>
+  <text x="95" y="925" class="note">• Vérifier la compatibilité 3,3 V du MAX6675. Ne jamais appliquer 5 V sur un GPIO ESP32.</text>
+  <text x="870" y="890" class="note">• Le DHT22 ne mesure pas 230 °C : il est réservé à l’humidité.</text>
+  <text x="870" y="925" class="note">• START/STOP commande un état de démonstration + LED, jamais un chauffage réel.</text>
+  <text x="95" y="965" class="small">Raccordement du contact : GPIO21 avec INPUT_PULLUP, contact relié entre GPIO21 et GND.</text>
+</svg>
