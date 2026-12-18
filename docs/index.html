@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>S05 — Jumeau numérique du four industriel</title>
+  <style>
+    :root { color-scheme: dark; --bg:#101923; --panel:#192635; --panel2:#223447; --line:#344a5f; --txt:#e8f0f7; --muted:#a9bac9; --accent:#47b7e8; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:linear-gradient(135deg,#0c1721,#172b3c); color:var(--txt); font:14px/1.45 system-ui,Segoe UI,Arial,sans-serif; }
+    header { padding:16px 22px; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+    h1 { margin:0; font-size:20px; letter-spacing:.2px; } .sub { color:var(--muted); font-size:12px; }
+    .config { display:flex; align-items:end; gap:8px; flex-wrap:wrap; }
+    label { display:grid; gap:4px; color:var(--muted); font-size:11px; }
+    input { width:128px; background:#0f1c28; border:1px solid var(--line); border-radius:7px; color:var(--txt); padding:8px 9px; }
+    input.wide { width:245px; }
+    button { border:1px solid #547089; border-radius:8px; background:#29445c; color:#fff; padding:9px 12px; cursor:pointer; font-weight:650; }
+    button:hover { filter:brightness(1.16); } button:disabled { opacity:.4; cursor:not-allowed; }
+    button.primary { background:#087ea8; border-color:#149bc9; } button.danger { background:#713b43; border-color:#a95a67; }
+    button.success { background:#176844; border-color:#2d9c69; }
+    main { max-width:1480px; margin:0 auto; padding:16px; display:grid; grid-template-columns:minmax(0,1.5fr) minmax(340px,1fr); gap:14px; }
+    .panel { background:rgba(25,38,53,.96); border:1px solid var(--line); border-radius:12px; overflow:hidden; box-shadow:0 12px 28px #0003; }
+    .panel h2 { margin:0; padding:11px 14px; font-size:13px; color:#c9d7e3; border-bottom:1px solid var(--line); letter-spacing:.5px; text-transform:uppercase; }
+    .state { margin:12px; border-radius:9px; text-align:center; padding:12px 10px; background:#596674; font-weight:800; font-size:16px; letter-spacing:.5px; }
+    .state.normal { background:#1d8a55; } .state.stale,.state.fault { background:#bd7c22; } .state.alert { background:#b83b3b; animation:blink 1s step-end infinite; } .state.offline,.state.disconnected { background:#8b3038; } .state.wait { background:#596674; }
+    @keyframes blink { 50% { opacity:.48; } }
+    #scene { height:500px; min-height:350px; width:100%; display:block; background:linear-gradient(#dbe7ee,#8fa7b6); }
+    .scene-note { padding:8px 12px; color:var(--muted); font-size:11px; border-top:1px solid var(--line); }
+    .stats { padding:12px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    .stat { background:#10202e; border:1px solid #2d4356; border-radius:8px; padding:9px 10px; min-height:64px; }
+    .stat .k { color:var(--muted); font-size:11px; } .stat .v { font-size:19px; font-weight:750; margin-top:3px; overflow-wrap:anywhere; }
+    .stat .v.small { font-size:14px; }
+    .controls { display:flex; gap:7px; flex-wrap:wrap; padding:0 12px 12px; }
+    .controls button { flex:1 1 125px; }
+    .smallrow { display:flex; gap:10px; align-items:center; flex-wrap:wrap; color:var(--muted); font-size:11px; padding:0 12px 12px; }
+    .alerts { margin:0 12px 12px; padding:9px 10px; border-radius:8px; border:1px solid #405366; background:#10202e; color:#d8e4ee; min-height:40px; }
+    .alerts.danger { border-color:#a95a67; background:#3b2028; color:#ffdce0; }
+    #journal { max-height:225px; overflow:auto; margin:0 12px 12px; padding:8px; border-radius:8px; background:#0c1721; color:#b9d2e4; font:11px/1.5 ui-monospace,Consolas,monospace; white-space:pre-wrap; }
+    .foot { grid-column:1/-1; color:var(--muted); font-size:11px; padding:3px 2px; }
+    @media(max-width:900px){ main{grid-template-columns:1fr;} #scene{height:390px;} }
+  </style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>JUMEAU NUMÉRIQUE — FOUR INDUSTRIEL / S05</h1>
+    <div class="sub">Sujet 7 · température MAX6675 · humidité DHT22 · porte · commande confirmée MQTT</div>
+  </div>
+  <div class="config">
+    <label>Groupe<input id="groupe" value="g3"></label>
+    <label>Poste<input id="poste" value="four"></label>
+    <label>Seuil fixe<input value="230 °C" disabled></label>
+    <label>Broker WebSocket<input id="broker" class="wide" value="wss://broker.hivemq.com:8884/mqtt"></label>
+    <button id="connectBtn" class="primary">Connecter</button>
+  </div>
+</header>
+<main>
+  <section class="panel">
+    <div id="state" class="state wait">EN ATTENTE</div>
+    <div id="scene" aria-label="Modèle 3D du four industriel, porte motorisée par l'état reçu"></div>
+    <div class="scene-note">La porte 3D suit la mesure MQTT /porte. Le voyant vert suit le retour d'état /marche confirmé par l'ESP32 ; le rouge signale une alerte.</div>
+  </section>
+  <section class="panel">
+    <h2>Mesures et état du poste</h2>
+    <div class="stats">
+      <div class="stat"><div class="k">Température du four</div><div class="v" id="temp">-- °C</div></div>
+      <div class="stat"><div class="k">Humidité ambiante</div><div class="v" id="hum">-- %</div></div>
+      <div class="stat"><div class="k">Porte du four</div><div class="v" id="porte">inconnue</div></div>
+      <div class="stat"><div class="k">État de cuisson (/marche)</div><div class="v" id="marche">OFF</div></div>
+      <div class="stat"><div class="k">État du nœud (/etat)</div><div class="v small" id="etat">inconnu</div></div>
+      <div class="stat"><div class="k">Dernière mesure</div><div class="v small" id="age">jamais</div></div>
+      <div class="stat"><div class="k">Séquence (seq)</div><div class="v" id="seq">--</div></div>
+      <div class="stat"><div class="k">Messages perdus / refusés</div><div class="v" id="diagnostic">0 / 0</div></div>
+      <div class="stat"><div class="k">Latence aller-retour</div><div class="v small" id="latence">--</div></div>
+      <div class="stat"><div class="k">Pings perdus</div><div class="v" id="pingperdus">0 / 0</div></div>
+    </div>
+    <div class="controls">
+      <button id="start" class="success">DÉMARRER le four</button>
+      <button id="stop" class="danger">ARRÊTER le four</button>
+      <button id="pings" class="primary">20 pings</button>
+      <button id="csv">Exporter journal CSV</button>
+    </div>
+    <div class="smallrow"><span id="commandStatus">Commande : aucune</span><span id="lastReason"></span></div>
+    <h2>Alertes métier</h2>
+    <div id="alerts" class="alerts">Aucune alerte active.</div>
+    <h2>Journal MQTT</h2>
+    <div id="journal"></div>
+  </section>
+  <div class="foot">Racine MQTT : <span id="base">mundiapolis/2aci/indus/g3/four</span> · Seuil de surchauffe : 230 °C · La cuisson doit être arrêtée si la porte s'ouvre.</div>
+</main>
+<script>
+  const localLibs = new URLSearchParams(location.search).get("lib") === "local";
+  const threeSrc = localLibs ? "./lib/three.min.js" : "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js";
+  const mqttSrc = localLibs ? "./lib/mqtt.min.js" : "https://unpkg.com/mqtt@5.10.3/dist/mqtt.min.js";
+  document.write(`<script src="${threeSrc}"><\/script>`);
+  document.write(`<script src="${mqttSrc}"><\/script>`);
+</script>
+<script src="./twin.js"></script>
+</body>
+</html>
