@@ -1,8 +1,44 @@
 # S05 — Jumeau numérique intelligent d'un four industriel
 
-**Sujet 7 · Exemple : groupe G3 · poste `four` · ESP32 / MQTT / Node-RED / jumeau 3D**
+**Sujet 7 · Groupe G3 · poste `four` · ESP32 / MQTT / Node-RED / Jumeau 3D · Version `v1.0`**
 
-Ce dossier reprend le projet S04 G3 Four et le fait évoluer pour répondre au cahier des charges S05, en particulier au sujet 7 « Jumeau numérique d'un four industriel ». Le projet mesure trois grandeurs, transmet les valeurs en MQTT, surveille les seuils, visualise le poste en 3D, confirme les commandes et conserve un historique CSV depuis Node-RED.
+Ce dépôt contient l'ensemble du code et de la documentation technique du projet IoT 2ACI Industriel (S05 — Sujet 7 : « Jumeau numérique d'un four industriel »). Le système mesure trois grandeurs (`temp`, `hum`, `porte`), publie les trames JSON sur MQTT, surveille les seuils et l'interverrouillage dans Node-RED, visualise le poste en 3D temps réel, confirme les commandes `START`/`STOP` et historise les mesures en CSV.
+
+## Équipe — Groupe G3
+
+| Rôle | Membre | Brique principale |
+|---|---|---|
+| Chef de projet / intégrateur | **Abdasamad** | Coordination, intégration bout en bout, dépôt GitHub `v1.0`, recette E1–E8 |
+| Responsable nœud & capteurs | **Youssef** | Firmware ESP32 (`noeud_jumeau_g3.ino`), simulateur Python, câblage |
+| Responsable réseau & MQTT | **Reda** | Broker, contrat de topics, LWT, commandes/ACK, tests `tests_s05.py` |
+| Responsable traitement Node-RED | **Merym** | Flux Node-RED (`flux_s05_four_g3.json`), alertes métier, sécurité, CSV |
+| Responsable jumeau numérique 3D | **Abdlehadi** | Interface opérateur Three.js (`jumeau_3d/index.html`, `twin.js`) |
+
+## Arborescence du dépôt
+
+```text
+iot-indus-g3-sujet7/
+├── README.md                              # Documentation complète (ce fichier)
+├── START_HERE.txt                         # Guide de démarrage rapide
+├── requirements.txt                       # Dépendances Python (paho-mqtt)
+├── tests_s05.py                           # Script de tests MQTT (commande, latence, journal, injection)
+├── noeud/
+│   ├── noeud_jumeau_g3/
+│   │   └── noeud_jumeau_g3.ino            # Firmware ESP32 (MAX6675 + DHT22 + porte + LED + LWT)
+│   ├── esp32_simule.py                    # Simulateur logiciel ESP32 (TCP 1883 ou --ws WSS 8884)
+│   ├── schema_cablage_s05.png             # Schéma de câblage S05 (PNG)
+│   └── schema_cablage_s05.svg             # Schéma de câblage S05 (SVG)
+├── nodered/
+│   └── flux_s05_four_g3.json              # Flux Node-RED exporté (validation, alertes, STOP, CSV)
+├── jumeau_3d/
+│   ├── index.html                         # Interface opérateur du jumeau 3D
+│   ├── twin.js                            # Logique MQTT WSS & scène Three.js
+│   └── lib/README.txt                     # Note sur les bibliothèques locales facultatives
+└── docs/
+    ├── Notice_S05_Sujet7_four.md          # Notice technique S05
+    ├── VALIDATION_S05.md                  # Contrôle technique et points de validation
+    └── reference_S04/                     # Archive historique du TP S04
+```
 
 > **Limite matérielle essentielle :** le DHT22 ne peut pas mesurer 230 °C (sa plage de température est limitée). Le montage utilise donc une sonde thermocouple type K avec un module MAX6675 pour la température du four. Le DHT22 est conservé uniquement pour l'humidité. Sans ce matériel, utiliser le simulateur logiciel fourni.
 
@@ -33,7 +69,7 @@ Le journal CSV généré doit être réellement enregistré pendant au moins 10 
 
 ## 3. Câblage proposé
 
-Voir `schema_cablage_s05.png` ou `schema_cablage_s05.svg`.
+Voir `noeud/schema_cablage_s05.png` ou `noeud/schema_cablage_s05.svg`.
 
 | Élément | ESP32 | Fonction |
 |---|---|---|
@@ -100,8 +136,11 @@ python -m pip install -r requirements.txt
 Lancer le simulateur :
 
 ```bash
-python esp32_simule.py --groupe g3 --poste four
+python noeud/esp32_simule.py --groupe g3 --poste four
 ```
+
+> Si le port TCP `1883` est bloqué sur le réseau de l'école, ajouter `--ws` pour passer en MQTT over WebSocket TLS (port `8884`) :
+> `python noeud/esp32_simule.py --groupe g3 --poste four --ws`
 
 Commandes clavier disponibles dans la fenêtre du simulateur :
 
@@ -118,7 +157,9 @@ run               # reprendre les mesures
 panne temp        # défaut de la sonde thermocouple
 panne hum         # défaut DHT22
 ok                # effacer les défauts
-q                 # arrêt propre
+status            # afficher l'état courant du simulateur
+help              # afficher l'aide des commandes
+q                 # arrêt propre (publie offline)
 ```
 
 `START` sur le jumeau ou depuis MQTT ne peut pas être accepté si la porte est ouverte ou la température dépasse 230 °C. Pour tester l'alerte porte « pendant cuisson », démarrer d'abord le four avec la porte fermée puis saisir `porte ouverte`.

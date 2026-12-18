@@ -1,0 +1,54 @@
+S05 — DEMARRAGE RAPIDE (G3 / poste four — Sujet 7)
+
+1. Installer :
+   - Arduino IDE 2.x, ESP32 by Espressif Systems, PubSubClient, DHT sensor library (Adafruit)
+   - Python 3.10+ puis : python -m pip install -r requirements.txt
+   - Node.js LTS + Node-RED
+   - Chrome ou Edge
+
+2. Materiel du poste :
+   - ESP32 DevKit
+   - Thermocouple type K + module MAX6675 (temperature 0–1024 °C)
+   - DHT22 (humidite uniquement)
+   - Contact de porte / reed switch
+   - LED + resistance 220 ohms
+   - Suivre noeud/schema_cablage_s05.png et README.md.
+
+3. Lancer le noeud :
+   - Carte reelle : ouvrir noeud/noeud_jumeau_g3/noeud_jumeau_g3.ino, regler Wi-Fi localement et televerser.
+   - Sans carte : python noeud/esp32_simule.py --groupe g3 --poste four
+     (ajouter --ws si le port TCP 1883 est filtre sur le reseau)
+   - Les deux producteurs (carte et simulateur) ne doivent PAS fonctionner simultanement sur le meme topic.
+
+4. Lancer le jumeau 3D :
+   - cd jumeau_3d
+   - python -m http.server 8000
+   - ouvrir http://localhost:8000/?groupe=g3&poste=four
+   - cliquer Connecter.
+
+5. Lancer Node-RED :
+   - node-red
+   - ouvrir http://127.0.0.1:1880
+   - importer nodered/flux_s05_four_g3.json puis Deploy.
+   - installer/mettre en place le broker HiveMQ public si besoin.
+   - le flux publie les alertes /alerte/temp et /alerte/porte et cree historique_four_s05.csv.
+
+6. Essais simulateur (dans son terminal) :
+   - t 245                  -> simuler une surchauffe
+   - t 180                  -> revenir sous le seuil
+   - porte ouverte          -> simuler une ouverture de porte
+   - porte fermee           -> refermer la porte
+   - start / stop           -> commandes locales de test
+   - freeze / run           -> tester les donnees perimees
+   - panne temp / panne hum -> tester un defaut de capteur
+   - ok                     -> effacer les defauts
+   - q                      -> quitter proprement
+
+7. Tests MQTT :
+   python tests_s05.py commande START --groupe g3 --poste four
+   python tests_s05.py commande STOP --groupe g3 --poste four
+   python tests_s05.py latence --groupe g3 --poste four -n 20
+   python tests_s05.py journal --groupe g3 --poste four -d 600
+   python tests_s05.py injection --groupe g3 --poste four
+
+ATTENTION : START/STOP est une commande de demonstration. Le sketch ne commande pas de resistance chauffante. Ne raccordez aucun element chauffant au GPIO de l'ESP32.

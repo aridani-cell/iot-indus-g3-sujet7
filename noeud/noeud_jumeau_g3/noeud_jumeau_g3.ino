@@ -43,7 +43,8 @@ PubSubClient mqtt(net);
 char tTemp[120], tHum[120], tPorte[120], tCmd[120], tCmdAck[120];
 char tEtat[120], tMarche[120], tPing[120], tPong[120], clientId[48];
 unsigned long tPrev = 0;
-unsigned long tRetry = 0;
+unsigned long tRetryWifi = 0;
+unsigned long tRetryMqtt = 0;
 unsigned long seq = 0;
 bool gele = false;
 bool fourEnMarche = false;
@@ -124,15 +125,29 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
   char msg[48] = {0};
   unsigned int n = (len < sizeof(msg) - 1) ? len : sizeof(msg) - 1;
   memcpy(msg, payload, n);
-  for (char* p = msg; *p; ++p) *p = (char)toupper((unsigned char)*p);
-  Serial.printf("<- %s : %s\n", topic, msg);
-  appliquerCommande(msg);
+  // Supprimer les espaces / retours chariot en début et fin de commande
+  char* start = msg;
+  while (*start && isspace((unsigned char)*start)) ++start;
+  char* end = start + strlen(start);
+  while (end > start && isspace((unsigned char)*(end - 1))) *(--end) = '\0';
+  for (char* p = start; *p; ++p) *p = (char)toupper((unsigned char)*p);
+  Serial.printf("<- %s : %s\n", topic, start);
+  appliquerCommande(start);
 }
 
 void publierMesure(const char* topic, const char* grandeur, float valeur, const char* unite) {
   char payload[220];
   snprintf(payload, sizeof(payload),
     "{\"groupe\":\"%s\",\"grandeur\":\"%s\",\"valeur\":%.2f,\"unite\":\"%s\",\"ts_ms\":%lu,\"seq\":%lu}",
+    GROUPE, grandeur, valeur, unite, millis(), seq);
+  bool ok = mqtt.publish(topic, payload, false);
+  Serial.printf("-> %s %s%s\n", topic, payload, ok ? "" : " (ECHEC)");
+}
+
+void publierMesureEntiere(const char* topic, const char* grandeur, int valeur, const char* unite) {
+  char payload[220];
+  snprintf(payload, sizeof(payload),
+    "{\"groupe\":\"%s\",\"grandeur\":\"%s\",\"valeur\":%d,\"unite\":\"%s\",\"ts_ms\":%lu,\"seq\":%lu}",
     GROUPE, grandeur, valeur, unite, millis(), seq);
   bool ok = mqtt.publish(topic, payload, false);
   Serial.printf("-> %s %s%s\n", topic, payload, ok ? "" : " (ECHEC)");
@@ -206,17 +221,18 @@ void setup() {
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setCallback(onMessage);
   mqtt.setKeepAlive(15);
+  mqtt.setBufferSize(512);
 }
 
 void loop() {
-  if (WiFi.status() != WL_CONNECTED && millis() - tRetry > 10000UL) {
-    tRetry = millis();
+  if (WiFi.status() != WL_CONNECTED && millis() - tRetryWifi > 10000UL) {
+    tRetryWifi = millis();
     WiFi.disconnect();
     WiFi.begin(WIFI_SSID, WIFI_PASS);
     Serial.println("Wi-Fi perdu -> reconnexion");
   }
-  if (WiFi.status() == WL_CONNECTED && !mqtt.connected() && millis() - tRetry > 5000UL) {
-    tRetry = millis();
+  if (WiFi.status() == WL_CONNECTED && !mqtt.connected() && millis() - tRetryMqtt > 5000UL) {
+    tRetryMqtt = millis();
     connectMQTT();
   }
   mqtt.loop();
@@ -233,7 +249,7 @@ void loop() {
   else publierMesure(tTemp, "temp", temperature, "C");
   if (isnan(humidite)) publierErreurCapteur(tHum);
   else publierMesure(tHum, "hum", humidite, "%");
-  publierMesure(tPorte, "porte", porte, "bool");
+  publierMesureEntiere(tPorte, "porte", porte, "bool");
 
   // Interverrouillage : le four de démonstration s'arrête si la porte s'ouvre
   // pendant la marche ou si la température dépasse 230 °C.

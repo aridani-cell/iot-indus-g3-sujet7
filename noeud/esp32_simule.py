@@ -23,6 +23,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="ESP32 virtuel S05 — four industriel")
     parser.add_argument("--broker", default="broker.hivemq.com")
     parser.add_argument("--port", type=int, default=1883)
+    parser.add_argument("--ws", action="store_true", help="utiliser WebSocket TLS (port 8884 par défaut)")
     parser.add_argument("--groupe", default="g3")
     parser.add_argument("--poste", default="four")
     parser.add_argument("--periode", type=float, default=2.0)
@@ -50,6 +51,7 @@ STATE: dict[str, Any] = {
     "hum": 45.0, "target_hum": 45.0, "porte": 0, "marche": False,
     "freeze": False, "panne_temp": False, "panne_hum": False, "seq": 0,
 }
+STATE_LOCK = threading.Lock()
 STOP = threading.Event()
 CONNECTED = threading.Event()
 T0 = time.monotonic()
@@ -88,48 +90,50 @@ def acknowledge(command: str, accepted: bool, reason: str = "") -> None:
 def apply_command(command: str) -> None:
     command = command.strip().upper()
     print(f"<- {TOPICS['cmd']} : {command}")
-    if command in {"START", "ON"}:
-        if STATE["porte"] == 1:
-            acknowledge(command, False, "porte_ouverte")
-            return
-        if STATE["panne_temp"]:
-            acknowledge(command, False, "defaut_sonde_temperature")
-            return
-        if STATE["temp"] > 230:
-            acknowledge(command, False, "temperature_superieure_230C")
-            return
-        STATE["marche"] = True
-        publish_state()
-        acknowledge(command, True)
-    elif command in {"STOP", "OFF"}:
-        STATE["marche"] = False
-        publish_state()
-        acknowledge(command, True)
-    elif command == "FREEZE":
-        STATE["freeze"] = True
-        acknowledge(command, True, "publications_suspendues")
-    elif command == "RUN":
-        STATE["freeze"] = False
-        acknowledge(command, True, "publications_reprises")
-    else:
-        acknowledge(command, False, "commande_inconnue")
+    with STATE_LOCK:
+        if command in {"START", "ON"}:
+            if STATE["porte"] == 1:
+                acknowledge(command, False, "porte_ouverte")
+                return
+            if STATE["panne_temp"]:
+                acknowledge(command, False, "defaut_sonde_temperature")
+                return
+            if STATE["temp"] > 230:
+                acknowledge(command, False, "temperature_superieure_230C")
+                return
+            STATE["marche"] = True
+            publish_state()
+            acknowledge(command, True)
+        elif command in {"STOP", "OFF"}:
+            STATE["marche"] = False
+            publish_state()
+            acknowledge(command, True)
+        elif command == "FREEZE":
+            STATE["freeze"] = True
+            acknowledge(command, True, "publications_suspendues")
+        elif command == "RUN":
+            STATE["freeze"] = False
+            acknowledge(command, True, "publications_reprises")
+        else:
+            acknowledge(command, False, "commande_inconnue")
 
 
 def safety_interlock() -> None:
-    if not STATE["marche"]:
-        return
-    reason = ""
-    if STATE["porte"] == 1:
-        reason = "porte_ouverte_pendant_cuisson"
-    elif STATE["panne_temp"]:
-        reason = "defaut_sonde_temperature"
-    elif STATE["temp"] > 230:
-        reason = "surchauffe_superieure_230C"
-    if reason:
-        STATE["marche"] = False
-        publish_state(reason)
-        acknowledge("AUTO_STOP", True, reason)
-        print(f"INTERVERROUILLAGE : four arrêté ({reason})")
+    with STATE_LOCK:
+        if not STATE["marche"]:
+            return
+        reason = ""
+        if STATE["porte"] == 1:
+            reason = "porte_ouverte_pendant_cuisson"
+        elif STATE["panne_temp"]:
+            reason = "defaut_sonde_temperature"
+        elif STATE["temp"] > 230:
+            reason = "surchauffe_superieure_230C"
+        if reason:
+            STATE["marche"] = False
+            publish_state(reason)
+            acknowledge("AUTO_STOP", True, reason)
+            print(f"INTERVERROUILLAGE : four arrêté ({reason})")
 
 
 def on_connect(client: mqtt.Client, userdata: Any, flags: Any, reason_code: Any, properties: Any = None) -> None:
@@ -164,43 +168,60 @@ def publish_measurement(grandeur: str, value: float | int, unit: str) -> None:
 
 
 def keyboard(client: mqtt.Client) -> None:
-    print("Commandes : t 245 | h 50 | porte ouverte | porte fermee | panne temp | panne hum | ok | start | stop | freeze | run | q")
+    help_text = "Commandes : t 245 | h 50 | porte ouverte | porte fermee | panne temp | panne hum | ok | start | stop | freeze | run | status | help | q"
+    print(help_text)
     for line in sys.stdin:
         parts = line.strip().lower().split()
         if not parts:
             continue
         command = parts[0]
         try:
-            if command == "t" and len(parts) == 2:
+            if command in {"help", "?"}:
+                print(help_text)
+            elif command == "status":
+                with STATE_LOCK:
+                    print(
+                        f"État : marche={'ON' if STATE['marche'] else 'OFF'} | "
+                        f"T={STATE['temp']:.2f}°C (cible {STATE['target_temp']:.1f}°C) | "
+                        f"H={STATE['hum']:.1f}% | porte={'OUVERTE' if STATE['porte'] else 'FERMÉE'} | "
+                        f"freeze={STATE['freeze']} | pannes=(temp={STATE['panne_temp']}, hum={STATE['panne_hum']}) | seq={STATE['seq']}"
+                    )
+            elif command == "t" and len(parts) == 2:
                 target = float(parts[1])
                 if not 0 <= target <= 1024:
                     print("La température doit rester entre 0 et 1024 °C (sonde MAX6675).")
                     continue
-                STATE["target_temp"] = target
+                with STATE_LOCK:
+                    STATE["target_temp"] = target
                 print(f"Consigne de simulation température = {target:.1f} °C")
             elif command == "h" and len(parts) == 2:
                 target = float(parts[1])
                 if not 0 <= target <= 100:
                     print("L'humidité doit rester entre 0 et 100 %.")
                     continue
-                STATE["target_hum"] = target
+                with STATE_LOCK:
+                    STATE["target_hum"] = target
                 print(f"Consigne humidité = {target:.1f} %")
             elif command == "porte" and len(parts) == 2 and parts[1] in {"ouverte", "open", "1"}:
-                STATE["porte"] = 1
+                with STATE_LOCK:
+                    STATE["porte"] = 1
                 print("Porte du four : OUVERTE")
             elif command == "porte" and len(parts) == 2 and parts[1] in {"fermee", "fermée", "closed", "0"}:
-                STATE["porte"] = 0
+                with STATE_LOCK:
+                    STATE["porte"] = 0
                 print("Porte du four : FERMÉE")
             elif command == "panne":
                 target = parts[1] if len(parts) > 1 else "both"
-                if target in {"temp", "both"}:
-                    STATE["panne_temp"] = True
-                if target in {"hum", "both"}:
-                    STATE["panne_hum"] = True
+                with STATE_LOCK:
+                    if target in {"temp", "both"}:
+                        STATE["panne_temp"] = True
+                    if target in {"hum", "both"}:
+                        STATE["panne_hum"] = True
                 print(f"Défaut capteur simulé : {target}")
             elif command == "ok":
-                STATE["panne_temp"] = False
-                STATE["panne_hum"] = False
+                with STATE_LOCK:
+                    STATE["panne_temp"] = False
+                    STATE["panne_hum"] = False
                 print("Capteurs rétablis")
             elif command in {"start", "stop"}:
                 apply_command("START" if command == "start" else "STOP")
@@ -220,13 +241,21 @@ def keyboard(client: mqtt.Client) -> None:
 def main() -> int:
     global CLIENT
     client_id = f"sim-s05-{GROUPE}-{random.randint(0, 0xFFFFFF):06x}"
-    CLIENT = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id)
+    if ARGS.ws:
+        CLIENT = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id, transport="websockets")
+        CLIENT.tls_set()
+        CLIENT.ws_set_options(path="/mqtt")
+        port = ARGS.port if ARGS.port != 1883 else 8884
+    else:
+        CLIENT = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id)
+        port = ARGS.port
     CLIENT.will_set(TOPICS["etat"], "offline", qos=1, retain=True)
     CLIENT.on_connect = on_connect
     CLIENT.on_message = on_message
-    print(f"Connexion au broker {ARGS.broker}:{ARGS.port} - racine {BASE}")
+    proto = "WSS" if ARGS.ws else "TCP"
+    print(f"Connexion au broker {ARGS.broker}:{port} ({proto}) - racine {BASE}")
     try:
-        CLIENT.connect(ARGS.broker, ARGS.port, keepalive=15)
+        CLIENT.connect(ARGS.broker, port, keepalive=15)
     except OSError as exc:
         print(f"Connexion impossible : {exc}", file=sys.stderr)
         return 2
@@ -240,24 +269,27 @@ def main() -> int:
     print("Simulation S05 active. La commande START exige une porte fermée et une température ≤ 230 °C.")
     try:
         while not STOP.wait(ARGS.periode):
-            STATE["seq"] += 1
-            STATE["temp"] += 0.30 * (STATE["target_temp"] - STATE["temp"]) + random.uniform(-0.10, 0.10)
-            STATE["hum"] += 0.25 * (STATE["target_hum"] - STATE["hum"]) + random.uniform(-0.20, 0.20)
-            STATE["hum"] = min(100.0, max(0.0, STATE["hum"]))
-            if STATE["freeze"] or not CLIENT.is_connected():
+            with STATE_LOCK:
+                STATE["seq"] += 1
+                STATE["temp"] += 0.30 * (STATE["target_temp"] - STATE["temp"]) + random.uniform(-0.10, 0.10)
+                STATE["temp"] = min(1024.0, max(0.0, STATE["temp"]))
+                STATE["hum"] += 0.25 * (STATE["target_hum"] - STATE["hum"]) + random.uniform(-0.20, 0.20)
+                STATE["hum"] = min(100.0, max(0.0, STATE["hum"]))
+                snap = dict(STATE)
+            if snap["freeze"] or not CLIENT.is_connected():
                 continue
 
-            if STATE["panne_temp"]:
-                publish(TOPICS["temp"], {"groupe": GROUPE, "erreur": "lecture_capteur", "seq": STATE["seq"]})
+            if snap["panne_temp"]:
+                publish(TOPICS["temp"], {"groupe": GROUPE, "erreur": "lecture_capteur", "seq": snap["seq"]})
             else:
-                publish_measurement("temp", STATE["temp"], "C")
+                publish_measurement("temp", snap["temp"], "C")
 
-            if STATE["panne_hum"]:
-                publish(TOPICS["hum"], {"groupe": GROUPE, "erreur": "lecture_capteur", "seq": STATE["seq"]})
+            if snap["panne_hum"]:
+                publish(TOPICS["hum"], {"groupe": GROUPE, "erreur": "lecture_capteur", "seq": snap["seq"]})
             else:
-                publish_measurement("hum", STATE["hum"], "%")
+                publish_measurement("hum", snap["hum"], "%")
 
-            publish_measurement("porte", STATE["porte"], "bool")
+            publish_measurement("porte", snap["porte"], "bool")
             safety_interlock()
     except KeyboardInterrupt:
         print("\nArrêt brutal demandé : le broker publiera offline via le testament MQTT.")
